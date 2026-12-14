@@ -87,7 +87,9 @@ services:
     build: ./ms-users-nestjs
     command: ["node", "dist/database/seed.js"]
     restart: "no"
-    environment: *users-env
+    environment:
+      <<: *users-env
+      DEMO_SEED_PASSWORD: ${DEMO_SEED_PASSWORD:?Configura DEMO_SEED_PASSWORD en .env}
     depends_on:
       users:
         condition: service_healthy

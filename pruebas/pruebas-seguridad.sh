@@ -6,6 +6,19 @@
 
 cd "$(dirname "$0")/.." || exit 1
 G=${GATEWAY:-http://localhost:8088}/api/v1
+DEMO_SEED_PASSWORD=${DEMO_SEED_PASSWORD:-$(python - <<'PY'
+from pathlib import Path
+for line in Path('.env').read_text(encoding='utf-8').splitlines():
+    if line.startswith('DEMO_SEED_PASSWORD='):
+        print(line.split('=', 1)[1])
+        break
+PY
+)}
+if [ -z "$DEMO_SEED_PASSWORD" ]; then
+  echo 'Falta DEMO_SEED_PASSWORD para las pruebas del stack' >&2
+  exit 1
+fi
+export DEMO_SEED_PASSWORD
 R=$(mktemp)
 FALLOS=0
 
@@ -13,7 +26,7 @@ login() { # el login admite 5 intentos por minuto: ante un 429 espera y reintent
   local cuerpo
   for _ in 1 2 3; do
     cuerpo=$(curl -s -X POST "$G/auth/login" -H 'Content-Type: application/json' \
-      -d "{\"identifier\":\"$1\",\"password\":\"ClaveSegura2026!\"}")
+      -d "$(python -c 'import json,os,sys; print(json.dumps({"identifier":sys.argv[1],"password":os.environ["DEMO_SEED_PASSWORD"]}))' "$1")")
     case $cuerpo in *accessToken*) break ;; esac
     echo "      login de $1 limitado, esperando 61 s" >&2; sleep 61
   done

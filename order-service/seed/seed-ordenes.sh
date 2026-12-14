@@ -4,12 +4,13 @@
 # Ejecutar despues de users-seed. Si el cliente ya tiene ordenes no crea mas.
 set -euo pipefail
 G=${GATEWAY:-http://localhost:8088}/api/v1
+: "${DEMO_SEED_PASSWORD:?Exporta DEMO_SEED_PASSWORD antes de ejecutar la semilla de órdenes}"
 
 json() { python -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
 
 for usuario in mgomez lcastro; do
   token=$(curl -sf -X POST "$G/auth/login" -H 'Content-Type: application/json' \
-    -d "{\"identifier\":\"$usuario\",\"password\":\"ClaveSegura2026!\"}" | json "d['accessToken']")
+    -d "$(python -c 'import json,os,sys; print(json.dumps({"identifier":sys.argv[1],"password":os.environ["DEMO_SEED_PASSWORD"]}))' "$usuario")" | json "d['accessToken']")
   auth="Authorization: Bearer $token"
   if [ "$(curl -sf "$G/orders" -H "$auth" | json "d['totalElementos']")" != 0 ]; then
     echo "$usuario ya tiene ordenes"; continue

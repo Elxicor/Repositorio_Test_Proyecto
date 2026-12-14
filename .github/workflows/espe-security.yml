@@ -53,7 +53,7 @@ jobs:
         run: |
           python - <<'PY'
           import secrets
-          names = ['USERS_DB_PASSWORD','USERS_DB_ADMIN_PASSWORD','PRODUCT_DB_ADMIN_PASSWORD','PRODUCT_DB_PASSWORD','ORDER_DB_PASSWORD','ORDER_DB_ROOT_PASSWORD','JWT_SECRET']
+          names = ['USERS_DB_PASSWORD','USERS_DB_ADMIN_PASSWORD','PRODUCT_DB_ADMIN_PASSWORD','PRODUCT_DB_PASSWORD','ORDER_DB_PASSWORD','ORDER_DB_ROOT_PASSWORD','JWT_SECRET','DEMO_SEED_PASSWORD']
           with open('.env','w',encoding='utf-8') as f:
               for name in names:
                   f.write(name + '=' + secrets.token_urlsafe(36) + '\n')
