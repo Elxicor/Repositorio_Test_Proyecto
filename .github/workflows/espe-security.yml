@@ -60,7 +60,9 @@ jobs:
               f.write('GATEWAY_PORT=8088\n')
           PY
       - name: Build and start microservices
-        run: docker compose up -d --build --wait
+        run: |
+          docker compose up -d --build
+          bash pruebas/wait-stack.sh
       - name: Integration, API, authentication, authorization and regression
         run: bash pruebas/pruebas-seguridad.sh
       - name: Stop test stack
