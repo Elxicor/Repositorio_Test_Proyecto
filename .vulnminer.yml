@@ -1,0 +1,5 @@
+schema_version: 1
+profile: espe
+blocking_severities: [Crítica, Alta, Media]
+minimum_coverage: 1
+analyzers: [model]

@@ -1,0 +1,79 @@
+name: ESPE DevSecOps
+on:
+  pull_request:
+    branches: [dev, test, main]
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  vulnminer:
+    uses: Elxicor/VulnMiner/.github/workflows/security.yml@2c3167949831f4cca62eaef4bb0ddaa14498d1da
+    with:
+      profile: espe
+      tool_repository: Elxicor/VulnMiner
+      tool_ref: 2c3167949831f4cca62eaef4bb0ddaa14498d1da
+    secrets:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+  build-and-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Build and test users
+        working-directory: ms-users-nestjs
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          npm test -- --run
+      - name: Build and test orders
+        working-directory: order-service
+        run: ./mvnw -B test
+      - name: Compile Python service
+        run: python -m compileall -q product-service/app
+  stack-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Generate ephemeral test credentials
+        shell: bash
+        run: |
+          python - <<'PY'
+          import secrets
+          names = ['USERS_DB_PASSWORD','USERS_DB_ADMIN_PASSWORD','PRODUCT_DB_ADMIN_PASSWORD','PRODUCT_DB_PASSWORD','ORDER_DB_PASSWORD','ORDER_DB_ROOT_PASSWORD','JWT_SECRET']
+          with open('.env','w',encoding='utf-8') as f:
+              for name in names:
+                  f.write(name + '=' + secrets.token_urlsafe(36) + '\n')
+              f.write('GATEWAY_PORT=8088\n')
+          PY
+      - name: Build and start microservices
+        run: docker compose up -d --build --wait
+      - name: Integration, API, authentication, authorization and regression
+        run: bash pruebas/pruebas-seguridad.sh
+      - name: Stop test stack
+        if: always()
+        run: docker compose down
+  espe-gate:
+    if: always()
+    needs: [vulnminer, build-and-unit, stack-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every control
+        env:
+          SECURITY: ${{ needs.vulnminer.result }}
+          BUILD: ${{ needs.build-and-unit.result }}
+          STACK: ${{ needs.stack-tests.result }}
+        run: test "$SECURITY" = success && test "$BUILD" = success && test "$STACK" = success

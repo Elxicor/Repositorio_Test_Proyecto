@@ -181,7 +181,7 @@ DB_HOST=127.0.0.1
 DB_PORT=5433
 DB_NAME=product_db
 DB_USER=product_user
-DB_PASSWORD=Product_DB_2026.Change.This.Password
+DB_PASSWORD=replace_with_random_password
 
 USER_SERVICE_URL=http://127.0.0.1:3001
 USER_SERVICE_AUTH_ME_PATH=/api/v1/auth/me
