@@ -39,7 +39,7 @@ jobs:
           npm test -- --run
       - name: Build and test orders
         working-directory: order-service
-        run: ./mvnw -B test
+        run: bash ./mvnw -B test
       - name: Compile Python service
         run: python -m compileall -q product-service/app
   stack-tests:
