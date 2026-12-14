@@ -100,7 +100,7 @@ jobs:
           checks = [r for r in ruleset['rules'] if r['type'] == 'required_status_checks']
           contexts = {c['context'] for r in checks
                       for c in r['parameters']['required_status_checks']}
-          if (ruleset['enforcement'] != 'active' or ruleset['bypass_actors']
+          if (ruleset['enforcement'] != 'active' or ruleset.get('bypass_actors', [])
                   or not {'espe-gate', 'policy-guard'} <= contexts
                   or not all(r['parameters']['strict_required_status_checks_policy'] for r in checks)):
               sys.exit('Required branch protection policy is not active')
