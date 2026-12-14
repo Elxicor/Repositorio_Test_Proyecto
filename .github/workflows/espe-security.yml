@@ -3,10 +3,14 @@ on:
   pull_request:
     branches: [dev, test, main]
     types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [dev, test, main]
 permissions:
   contents: read
+  actions: read
 jobs:
   vulnminer:
+    if: github.event_name == 'pull_request'
     uses: Elxicor/VulnMiner/.github/workflows/security.yml@bee4bcb5854a7ba87bd6e679d70c179672658307
     with:
       profile: espe
@@ -15,6 +19,99 @@ jobs:
     secrets:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+  postmerge-scan:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: Elxicor/VulnMiner
+          ref: bee4bcb5854a7ba87bd6e679d70c179672658307
+          path: .vulnminer-tool
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ./.vulnminer-tool
+      - name: Scan integrated commit
+        env:
+          VM_BASE_SHA: ${{ github.event.before }}
+          VM_HEAD_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          if [[ "$VM_BASE_SHA" =~ ^0+$ ]]; then
+            vulnminer scan . --mode full --output vulnminer-report --format all
+          else
+            vulnminer scan . --mode diff --base "$VM_BASE_SHA" --head "$VM_HEAD_SHA" --output vulnminer-report --format all
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: vulnminer-integrated-${{ github.sha }}
+          path: vulnminer-report/
+          if-no-files-found: error
+  promotion-provenance:
+    if: (github.event_name == 'pull_request' && (github.base_ref == 'test' || github.base_ref == 'main')) || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require source branch and successful integrated SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
+          GH_EVENT_NAME: ${{ github.event_name }}
+          GH_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, sys, urllib.parse, urllib.request
+
+          repo = os.environ['GH_REPOSITORY']
+          event = json.load(open(os.environ['GITHUB_EVENT_PATH'], encoding='utf-8'))
+          headers = {'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+                     'Accept': 'application/vnd.github+json',
+                     'X-GitHub-Api-Version': '2022-11-28'}
+          def get(path):
+              with urllib.request.urlopen(urllib.request.Request(
+                  'https://api.github.com/repos/' + repo + path,
+                  headers=headers), timeout=20) as response:
+                  return json.load(response)
+
+          if os.environ['GH_EVENT_NAME'] == 'pull_request':
+              pr = event['pull_request']
+              target = pr['base']['ref']
+              source = pr['head']['ref']
+              expected = {'test': 'dev', 'main': 'test'}.get(target)
+              if source != expected or pr['head']['repo']['full_name'] != repo:
+                  sys.exit('Invalid promotion source')
+              sha = pr['head']['sha']
+          else:
+              prs = get('/commits/' + os.environ['GH_SHA'] + '/pulls')
+              matches = [p for p in prs if p.get('merged_at') and p['base']['ref'] == 'main'
+                         and p['head']['ref'] == 'test' and p['head']['repo']['full_name'] == repo]
+              if len(matches) != 1:
+                  sys.exit('Main commit has no unique merged PR from test')
+              source, sha = 'test', matches[0]['head']['sha']
+
+          ruleset = get('/rulesets/29501496')
+          checks = [r for r in ruleset['rules'] if r['type'] == 'required_status_checks']
+          contexts = {c['context'] for r in checks
+                      for c in r['parameters']['required_status_checks']}
+          if (ruleset['enforcement'] != 'active' or ruleset.get('bypass_actors', [])
+                  or not {'espe-gate', 'policy-guard'} <= contexts
+                  or not all(r['parameters']['strict_required_status_checks_policy'] for r in checks)):
+              sys.exit('Required branch protection policy is not active')
+
+          path = '/actions/workflows/espe-security.yml/runs?event=push&branch=' + urllib.parse.quote(source) + '&per_page=100'
+          runs = get(path)['workflow_runs']
+          valid = [r for r in runs if r['head_sha'] == sha and r['conclusion'] == 'success']
+          if not valid:
+              sys.exit('No successful post-merge validation for source SHA ' + sha)
+          print('Verified', source, sha, 'run', valid[0]['html_url'])
+          PY
   build-and-unit:
     runs-on: ubuntu-latest
     steps:
@@ -70,7 +167,7 @@ jobs:
         run: docker compose down
   espe-gate:
     if: always()
-    needs: [vulnminer, build-and-unit, stack-tests]
+    needs: [vulnminer, postmerge-scan, promotion-provenance, build-and-unit, stack-tests]
     runs-on: ubuntu-latest
     steps:
       - name: Require every control
@@ -78,4 +175,56 @@ jobs:
           SECURITY: ${{ needs.vulnminer.result }}
           BUILD: ${{ needs.build-and-unit.result }}
           STACK: ${{ needs.stack-tests.result }}
-        run: test "$SECURITY" = success && test "$BUILD" = success && test "$STACK" = success
+          POSTMERGE: ${{ needs.postmerge-scan.result }}
+          PROVENANCE: ${{ needs.promotion-provenance.result }}
+          EVENT: ${{ github.event_name }}
+          TARGET: ${{ github.base_ref }}
+          REF: ${{ github.ref }}
+        run: |
+          test "$BUILD" = success && test "$STACK" = success
+          if [ "$EVENT" = pull_request ]; then
+            test "$SECURITY" = success
+            if [ "$TARGET" = test ] || [ "$TARGET" = main ]; then test "$PROVENANCE" = success; fi
+          else
+            test "$POSTMERGE" = success
+            if [ "$REF" = refs/heads/main ]; then test "$PROVENANCE" = success; fi
+          fi
+  register-stable:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.espe-gate.result == 'success'
+    needs: espe-gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Register validated main SHA as stable tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
+          GH_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, urllib.error, urllib.request
+          tag = 'stable-' + os.environ['GH_SHA'][:12]
+          url = 'https://api.github.com/repos/' + os.environ['GH_REPOSITORY'] + '/git/refs'
+          body = json.dumps({'ref': 'refs/tags/' + tag, 'sha': os.environ['GH_SHA']}).encode()
+          request = urllib.request.Request(url, data=body, headers={
+              'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+              'Accept': 'application/vnd.github+json',
+              'Content-Type': 'application/json',
+              'X-GitHub-Api-Version': '2022-11-28'})
+          try:
+              with urllib.request.urlopen(request, timeout=20) as response:
+                  print('Registered', tag, response.status)
+          except urllib.error.HTTPError as exc:
+              if exc.code != 422:
+                  raise
+              check = urllib.request.Request(url + '/tags/' + tag, headers={
+                  'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+                  'Accept': 'application/vnd.github+json'})
+              with urllib.request.urlopen(check, timeout=20) as response:
+                  existing = json.load(response)
+              if existing['object']['sha'] != os.environ['GH_SHA']:
+                  raise RuntimeError('Stable tag points to another SHA')
+              print('Stable tag already registered:', tag)
+          PY
