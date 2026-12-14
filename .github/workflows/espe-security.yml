@@ -14,7 +14,7 @@ jobs:
       tool_ref: 8be5d8b0efb37c12deb3bf3024f67f61d7ae6243
     secrets:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      TELEGRAM_CHAT_ID: ${{ 'e12-invalid-chat-id' }}
   build-and-unit:
     runs-on: ubuntu-latest
     steps:
