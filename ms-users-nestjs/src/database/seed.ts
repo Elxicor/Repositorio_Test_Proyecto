@@ -33,6 +33,11 @@ import {
 const logger =
   new Logger('DatabaseSeed');
 
+const seedPassword = process.env.DEMO_SEED_PASSWORD;
+if (!seedPassword || seedPassword.length < 12) {
+  throw new Error('DEMO_SEED_PASSWORD debe tener al menos 12 caracteres');
+}
+
 /*
  * ============================================================
  * ROLES
@@ -61,7 +66,7 @@ const usersSeed = [
     username: 'jperez',
     email: 'jperez@example.com',
     telefono: '0991000001',
-    password: 'ClaveSegura2026!',
+    password: seedPassword,
     estado: true,
 
     roles: [
@@ -77,7 +82,7 @@ const usersSeed = [
     username: 'mgomez',
     email: 'mgomez@example.com',
     telefono: '0991000002',
-    password: 'ClaveSegura2026!',
+    password: seedPassword,
     estado: true,
 
     roles: [
@@ -93,7 +98,7 @@ const usersSeed = [
     username: 'cvega',
     email: 'cvega@example.com',
     telefono: '0991000003',
-    password: 'ClaveSegura2026!',
+    password: seedPassword,
     estado: true,
 
     roles: [
@@ -110,7 +115,7 @@ const usersSeed = [
     username: 'amendoza',
     email: 'amendoza@example.com',
     telefono: '0991000004',
-    password: 'ClaveSegura2026!',
+    password: seedPassword,
     estado: true,
 
     roles: [
@@ -126,7 +131,7 @@ const usersSeed = [
     username: 'lcastro',
     email: 'lcastro@example.com',
     telefono: '0991000005',
-    password: 'ClaveSegura2026!',
+    password: seedPassword,
     estado: true,
 
     roles: [
