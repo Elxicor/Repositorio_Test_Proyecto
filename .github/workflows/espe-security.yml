@@ -181,6 +181,7 @@ jobs:
           TARGET: ${{ github.base_ref }}
           REF: ${{ github.ref }}
         run: |
+          set -euo pipefail
           test "$BUILD" = success && test "$STACK" = success
           if [ "$EVENT" = pull_request ]; then
             test "$SECURITY" = success
