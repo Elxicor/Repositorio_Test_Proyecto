@@ -182,7 +182,8 @@ jobs:
           REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          test "$BUILD" = success && test "$STACK" = success
+          test "$BUILD" = success
+          test "$STACK" = success
           if [ "$EVENT" = pull_request ]; then
             test "$SECURITY" = success
             if [ "$TARGET" = test ] || [ "$TARGET" = main ]; then test "$PROVENANCE" = success; fi
@@ -191,7 +192,7 @@ jobs:
             if [ "$REF" = refs/heads/main ]; then test "$PROVENANCE" = success; fi
           fi
   register-stable:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.espe-gate.result == 'success'
+    if: ${{ always() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.espe-gate.result == 'success' }}
     needs: espe-gate
     runs-on: ubuntu-latest
     permissions:
